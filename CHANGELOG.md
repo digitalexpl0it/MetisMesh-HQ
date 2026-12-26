@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.30 — 2026-12-25
+
+Package version `0.1.30` (Cargo / About). Windows Details may show `0.1.30.0`.
+
+### Flasher
+
+- **USB flash progress**: Stream `esptool` percents and nRF DFU hash bars live on Settings → Flasher → USB flash, with a throbber, percent bar, and rolling flasher log instead of waiting silently until the tool exits.
+
 ## 0.1.29 — 2026-11-24
 
 Package version `0.1.29` (Cargo / About). Windows Details may show `0.1.29.0`.

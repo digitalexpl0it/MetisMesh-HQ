@@ -17611,14 +17611,53 @@ fn SettingsPage(
                                     kit_flash_backup_open.set(true);
                                 },
                                 Icon { name: IconName::Radio, size: 14 }
-                                if flash_busy { "Flashing…" } else { "Flash" }
+                                if flash_busy {
+                                    Throbber { size: 14 }
+                                    "Flashing…"
+                                } else {
+                                    "Flash"
+                                }
                             }
                         }
-                        if !flash.detail.is_empty() {
+                        if flash.running || flash.phase == "done" || flash.phase == "error" {
+                            {
+                                let pct = if flash.phase == "done" { 100 } else { flash.percent };
+                                let known = !flash.indeterminate || pct > 0;
+                                let bar_style = if known {
+                                    format!("width: {pct}%")
+                                } else {
+                                    String::new()
+                                };
+                                rsx! {
+                                    div { class: "guides-progress mt-3",
+                                        div { class: "guides-progress__head",
+                                            if flash.running {
+                                                Throbber { size: 14 }
+                                            }
+                                            span { class: "guides-progress__detail", "{flash.detail}" }
+                                            if known {
+                                                span { class: "guides-progress__pct", "{pct}%" }
+                                            }
+                                        }
+                                        div {
+                                            class: if known {
+                                                "guides-progress__track"
+                                            } else {
+                                                "guides-progress__track guides-progress__track--indeterminate"
+                                            },
+                                            div {
+                                                class: "guides-progress__bar",
+                                                style: "{bar_style}",
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if !flash.detail.is_empty() {
                             p { class: "mt-3 text-sm text-muted-foreground", "{flash.detail}" }
                         }
                         if !flash.log.is_empty() {
-                            pre { class: "mt-2 max-h-48 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs whitespace-pre-wrap",
+                            pre { class: "mt-2 max-h-64 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs whitespace-pre-wrap",
                                 "{flash.log}"
                             }
                         }

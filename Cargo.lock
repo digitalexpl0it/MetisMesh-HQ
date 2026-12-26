@@ -3923,7 +3923,7 @@ dependencies = [
 
 [[package]]
 name = "metis-mesh-hq"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "aes",
  "argon2",

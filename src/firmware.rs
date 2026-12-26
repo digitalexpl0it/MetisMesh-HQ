@@ -56,6 +56,10 @@ pub struct FlashStatus {
     pub detail: String,
     pub log: String,
     pub last_error: String,
+    /// 0–100 when the flasher reports a percent or nRF DFU hash bar.
+    pub percent: u8,
+    /// True while a flash is running and no percent is known yet.
+    pub indeterminate: bool,
 }
 
 static SYNC: OnceLock<Mutex<SyncStatus>> = OnceLock::new();
@@ -2060,31 +2064,138 @@ fn find_tool(names: &[&str]) -> Option<PathBuf> {
     None
 }
 
-fn run_command_logged(cmd: &mut Command) -> Result<(), String> {
-    let output = cmd.output().map_err(|e| format!("Could not run flasher: {e}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let mut log = String::new();
-    if !stdout.trim().is_empty() {
-        log.push_str(&stdout);
+/// Keep the on-screen flash log bounded while a long DFU still streams.
+const FLASH_LOG_CAP: usize = 24_000;
+/// Adafruit nRF DFU draws a 50-character `#` bar for a full firmware send.
+const NRF_DFU_HASH_FULL: usize = 50;
+
+fn trim_flash_log(log: &mut String) {
+    if log.len() <= FLASH_LOG_CAP {
+        return;
     }
-    if !stderr.trim().is_empty() {
-        if !log.is_empty() {
-            log.push('\n');
+    let drop = log.len() - FLASH_LOG_CAP;
+    let cut = log
+        .char_indices()
+        .find(|(i, _)| *i >= drop)
+        .map(|(i, _)| i)
+        .unwrap_or(drop);
+    log.drain(..cut);
+}
+
+fn last_flash_line(log: &str) -> Option<String> {
+    log.lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(|line| line.chars().take(160).collect())
+}
+
+/// Last explicit `NN%` / `NN %` in flasher output (esptool and similar).
+fn last_percent_in_log(log: &str) -> Option<u8> {
+    let bytes = log.as_bytes();
+    let mut last = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == b' ' {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'%' {
+                if let Ok(n) = log[start..i].parse::<u16>() {
+                    last = Some(n.min(100) as u8);
+                }
+            }
+        } else {
+            i += 1;
         }
-        log.push_str(&stderr);
     }
+    last
+}
+
+/// Percent from esptool `NN%` lines, or from the nRF DFU `#` bar.
+fn parse_flash_percent(log: &str) -> Option<u8> {
+    if let Some(pct) = last_percent_in_log(log) {
+        return Some(pct);
+    }
+    let marker = log
+        .rfind("Sending firmware")
+        .or_else(|| log.rfind("Sending DFU"))
+        .unwrap_or(0);
+    let hashes = log[marker..].bytes().filter(|b| *b == b'#').count();
+    if hashes == 0 {
+        return None;
+    }
+    let pct = ((hashes.min(NRF_DFU_HASH_FULL) * 100) / NRF_DFU_HASH_FULL) as u8;
+    Some(pct.min(99))
+}
+
+fn append_flash_chunk(chunk: &str) {
+    if chunk.is_empty() {
+        return;
+    }
+    let normalized = chunk.replace("\r\n", "\n").replace('\r', "\n");
     set_flash(|s| {
-        s.log = log.clone();
-        if !log.is_empty() {
-            s.detail = log.lines().last().unwrap_or("…").to_string();
+        s.log.push_str(&normalized);
+        trim_flash_log(&mut s.log);
+        if let Some(pct) = parse_flash_percent(&s.log) {
+            s.percent = pct;
+            s.indeterminate = false;
+            s.detail = format!("Writing firmware… {pct}%");
+        } else if let Some(line) = last_flash_line(&s.log) {
+            s.detail = line;
+            s.indeterminate = s.running;
         }
     });
-    if output.status.success() {
+}
+
+fn drain_flash_pipe<R: Read>(mut reader: R) {
+    let mut buf = [0u8; 512];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => append_flash_chunk(&String::from_utf8_lossy(&buf[..n])),
+            Err(_) => break,
+        }
+    }
+}
+
+fn run_command_logged(cmd: &mut Command) -> Result<(), String> {
+    // Python flashers buffer when stdout is a pipe; unbuffered so the UI
+    // sees DFU hashes and esptool percents while the write is still running.
+    cmd.env("PYTHONUNBUFFERED", "1");
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Could not run flasher: {e}"))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_thread = stdout.map(|pipe| thread::spawn(move || drain_flash_pipe(pipe)));
+    let err_thread = stderr.map(|pipe| thread::spawn(move || drain_flash_pipe(pipe)));
+    let status = child
+        .wait()
+        .map_err(|e| format!("Flasher wait failed: {e}"))?;
+    if let Some(handle) = out_thread {
+        let _ = handle.join();
+    }
+    if let Some(handle) = err_thread {
+        let _ = handle.join();
+    }
+    let log = flash_status().log;
+    if status.success() {
+        set_flash(|s| {
+            s.percent = 100;
+            s.indeterminate = false;
+        });
         Ok(())
     } else {
         Err(if log.trim().is_empty() {
-            format!("Flasher exited with {}", output.status)
+            format!("Flasher exited with {status}")
         } else {
             log.chars().take(800).collect()
         })
@@ -2186,6 +2297,8 @@ pub fn start_flash(radio: crate::radio::RadioHandle, req: FlashRequest) {
         s.detail = "Preparing USB port…".into();
         s.log.clear();
         s.last_error.clear();
+        s.percent = 0;
+        s.indeterminate = true;
     });
     thread::Builder::new()
         .name("firmware-flash".into())
@@ -2210,6 +2323,8 @@ pub fn start_flash(radio: crate::radio::RadioHandle, req: FlashRequest) {
                         s.phase = "done".into();
                         s.detail = "Flash complete. Replug or reboot the board if it does not reset.".into();
                         s.last_error.clear();
+                        s.percent = 100;
+                        s.indeterminate = false;
                     });
                 }
                 Err(err) => {
@@ -2219,6 +2334,7 @@ pub fn start_flash(radio: crate::radio::RadioHandle, req: FlashRequest) {
                         s.phase = "error".into();
                         s.detail = err.clone();
                         s.last_error = err;
+                        s.indeterminate = false;
                     });
                 }
             }
@@ -2676,6 +2792,21 @@ pub fn list_usb_ports_for_flash() -> Vec<usb_serial::UsbPort> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flash_percent_from_esptool_and_nrf_hashes() {
+        assert_eq!(
+            parse_flash_percent("Writing at 0x00010000... (42 %)"),
+            Some(42)
+        );
+        assert_eq!(parse_flash_percent("Wrote 12 bytes (100%)"), Some(100));
+        let mut hashes = String::from("Sending firmware file\n");
+        hashes.push_str(&"#".repeat(25));
+        assert_eq!(parse_flash_percent(&hashes), Some(50));
+        hashes.push_str(&"#".repeat(25));
+        assert_eq!(parse_flash_percent(&hashes), Some(99));
+        assert_eq!(parse_flash_percent("Touched serial port"), None);
+    }
 
     #[test]
     fn preferred_bootloader_prefers_uf2() {

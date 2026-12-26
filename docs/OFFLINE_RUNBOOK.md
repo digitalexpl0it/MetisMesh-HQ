@@ -23,7 +23,7 @@ One page for church / community volunteers running **Metis Mesh HQ** when the WA
 4. **Map** — open Map; confirm local pins / last-heard nodes (self-reported GPS only). Optional **Live Stream** animates overheard paths for this session only (not saved across restarts).
 5. **Channel** — open Messages → Channels; post a short check-in on your community channel so volunteers know HQ is live. Speakers who post appear under the channel for this session only. Your own channel posts may show **Heard** repeater pills when flood echoes resolve.
 6. **Roster / Contacts** — approve pending enrollments only for people you trust; secrets are never shown in the log. DMs need a contact card or companion contact key — not a channel display name alone.
-7. **Flash only from cache** — Settings → Flasher on the HQ machine, or the LAN locker page from a PIN session. Indexed flash is blocked if a file fails checksum. Custom local files on the LAN page are operator-supplied (not HQ-verified). If the locker is empty, **Import pack** and pick the USB `.zip`. Before erase, accept the identity-kit backup prompt (or restore a kit afterward over USB).
+7. **Flash only from cache** — Settings → Flasher on the HQ machine, or the LAN locker page from a PIN session. USB flash on HQ shows a live percent bar and flasher log. Indexed flash is blocked if a file fails checksum. Custom local files on the LAN page are operator-supplied (not HQ-verified). If the locker is empty, **Import pack** and pick the USB `.zip`. Before erase, accept the identity-kit backup prompt (or restore a kit afterward over USB).
 
 ## What the HQ computer needs on battery / UPS
 

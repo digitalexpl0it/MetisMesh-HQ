@@ -734,7 +734,7 @@ pub fn HelpPage() -> Element {
                                 strong { "Ready for outage" }
                                 "; Export / Import a "
                                 code { ".zip" }
-                                " pack for USB sticks. Flash is blocked if a checksum fails. Sync lists releases via GitHub (60 requests/hour without a token). Optional "
+                                " pack for USB sticks. USB flash shows a live percent bar and flasher log while the write runs. Flash is blocked if a checksum fails. Sync lists releases via GitHub (60 requests/hour without a token). Optional "
                                 strong { "GitHub token" }
                                 " under Settings → Flasher raises that limit; release pages are ETag-cached to cut repeat calls. Rate-limit errors say when to retry."
                             }
@@ -880,7 +880,7 @@ pub fn HelpPage() -> Element {
                             }
                             li {
                                 strong { "Flash only from cache" }
-                                " — Settings → Flasher on the HQ machine, or the LAN locker page from a PIN session. Indexed flash is blocked if a file fails checksum. Custom local files on the LAN page are operator-supplied (not HQ-verified). If the locker is empty, "
+                                " — Settings → Flasher on the HQ machine, or the LAN locker page from a PIN session. USB flash on HQ shows a live percent bar and flasher log. Indexed flash is blocked if a file fails checksum. Custom local files on the LAN page are operator-supplied (not HQ-verified). If the locker is empty, "
                                 strong { "Import pack" }
                                 " and pick the USB "
                                 code { ".zip" }
